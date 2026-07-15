@@ -55,10 +55,15 @@ def on_disconnect(client, userdata, flags, reason_code, properties=None):
         print("Deconnecte proprement du broker.")
 
 # --- Simulation de lecture capteur ---
+GAZ_SEUIL = 800
+
 def lire_capteur_simule():
     temperature = round(random.uniform(20.0, 35.0), 2)
     humidite = round(random.uniform(30.0, 60.0), 2)
-    return temperature, humidite
+    luminosite = random.randint(200, 4095)
+    gaz = random.randint(300, 1000)
+    mouvement = random.random() < 0.3
+    return temperature, humidite, luminosite, gaz, mouvement
 
 # --- Client MQTT ---
 client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
@@ -87,7 +92,7 @@ print("Passerelle StationEnv demarree. Ctrl+C pour arreter.")
 
 try:
     while True:
-        temperature, humidite = lire_capteur_simule()
+        temperature, humidite, luminosite, gaz, mouvement = lire_capteur_simule()
         alerte_auto = temperature > etat["seuil_temp"]
 
         if etat["aeration_forcee"] == "ouvrir":
@@ -100,7 +105,11 @@ try:
         payload = {
             "temperature": temperature,
             "humidite": humidite,
+            "luminosite": luminosite,
+            "gaz": gaz,
+            "mouvement": mouvement,
             "alerte": alerte_auto,
+            "alerte_gaz": gaz > GAZ_SEUIL,
             "aeration_ouverte": aeration_ouverte,
             "seuil_actuel": etat["seuil_temp"],
             "timestamp": time.time()
