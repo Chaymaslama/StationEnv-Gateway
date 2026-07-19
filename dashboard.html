@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>StationEnv — Carnet de la maison</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Work+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+<style>
+  :root {
+    --paper: #F1ECDD;
+    --paper-deep: #E7DEC7;
+    --paper-deeper: #DCCFAE;
+    --ink: #2B3A2E;
+    --ink-dim: #5C6B58;
+    --ink-faint: #93A188;
+    --forest: #3B5744;
+    --forest-deep: #2B4234;
+    --moss: #7C9B6E;
+    --gold: #D6A23C;
+    --gold-soft: #F0D8A0;
+    --clay: #B85C42;
+    --sky: #7FA8B3;
+    --sky-soft: #C7DCE0;
+    --display: 'Fraunces', serif;
+    --body: 'Work Sans', sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--paper);
+    background-image:
+      radial-gradient(ellipse 700px 400px at 85% -5%, rgba(214,162,60,0.14), transparent 60%),
+      radial-gradient(ellipse 600px 500px at -5% 100%, rgba(127,168,179,0.12), transparent 60%);
+    color: var(--ink);
+    font-family: var(--body);
+    min-height: 100vh;
+    padding: 30px 20px 60px;
+  }
+
+  .wrap { max-width: 980px; margin: 0 auto; }
+
+  header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    padding: 0 4px 18px;
+    border-bottom: 2px solid var(--ink);
+    margin-bottom: 26px;
+  }
+  .brand-mark { display: flex; align-items: center; gap: 12px; }
+  .brand-mark svg { flex-shrink: 0; }
+  .brand h1 {
+    font-family: var(--display);
+    font-size: 27px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    margin: 0;
+    line-height: 1;
+  }
+  .brand .tagline {
+    font-family: var(--display);
+    font-style: italic;
+    font-size: 13px;
+    color: var(--ink-dim);
+    margin-top: 4px;
+  }
+  .header-right { text-align: right; }
+  .clock {
+    font-family: var(--display);
+    font-size: 15px;
+    color: var(--ink-dim);
+    font-variant-numeric: tabular-nums;
+  }
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 7px;
+    font-family: var(--body); font-weight: 600; font-size: 11px; letter-spacing: 0.05em;
+    text-transform: uppercase;
+    padding: 5px 12px 5px 10px; border-radius: 999px; margin-top: 6px;
+    border: 1.5px solid var(--ink);
+  }
+  .status-pill.online { color: var(--forest-deep); background: var(--moss); border-color: var(--forest-deep); }
+  .status-pill.offline { color: #fff; background: var(--clay); border-color: #7a3324; }
+  .status-pill.pending { color: var(--ink-dim); background: var(--paper-deep); }
+  .status-pill .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .status-pill.online .dot { animation: pulse 2s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+  .scene-card {
+    background: var(--paper-deep);
+    border: 2px solid var(--ink);
+    border-radius: 18px;
+    padding: 4px;
+    box-shadow: 6px 6px 0 rgba(43,58,46,0.08);
+  }
+  .scene-inner {
+    background: linear-gradient(180deg, #F7EFD9 0%, var(--paper) 55%, var(--paper) 100%);
+    border-radius: 14px;
+    overflow: hidden;
+  }
+  .scene-caption {
+    display: flex; justify-content: space-between; align-items: baseline;
+    padding: 14px 20px 0;
+    font-family: var(--display); font-style: italic; font-size: 12.5px; color: var(--ink-faint);
+  }
+
+  .cloud { animation: drift 34s ease-in-out infinite; }
+  .cloud.c2 { animation-duration: 42s; animation-delay: -8s; }
+  @keyframes drift { 0%,100% { transform: translateX(0); } 50% { transform: translateX(-22px); } }
+  .sun-pulse { animation: sunbreathe 5s ease-in-out infinite; transform-origin: center; }
+  @keyframes sunbreathe { 0%,100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+
+  #fanBlades { transform-origin: center; transform-box: fill-box; }
+  #fanBlades.spinning { animation: spin 1.1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  #buzzerIcon { transform-origin: center; transform-box: fill-box; }
+  #buzzerIcon.ringing { animation: shake 0.35s ease-in-out infinite; }
+  @keyframes shake { 0%,100% { transform: rotate(0deg); } 25% { transform: rotate(-9deg); } 75% { transform: rotate(9deg); } }
+
+  #gasCloud { transition: fill 0.6s ease; }
+  #gasCloud.leaking { animation: fade-alert 1.2s ease-in-out infinite; }
+  @keyframes fade-alert { 0%,100% { opacity: 0.55; } 50% { opacity: 1; } }
+
+  #personSilhouette, #doorGlow, #lampGlowGroup, #dropletFill { transition: opacity 0.6s ease; }
+  #ventFlap, #airflowArrows { transition: opacity 0.5s ease; }
+  #mercuryFill, #thermBulb { transition: fill 0.6s ease; }
+
+  .tag-bg { fill: var(--paper); stroke: var(--ink); stroke-width: 1.5; }
+  .tag-label { font-family: var(--body); font-weight: 600; font-size: 9.5px; letter-spacing: 0.04em; fill: var(--ink-faint); text-transform: uppercase; }
+  .tag-value { font-family: var(--display); font-weight: 600; font-size: 20px; fill: var(--ink); }
+  .leader { stroke: var(--ink-faint); stroke-width: 1.2; stroke-dasharray: 2.5 3; fill: none; }
+
+  .controls {
+    display: grid;
+    grid-template-columns: 1.1fr 1fr;
+    gap: 18px;
+    margin-top: 20px;
+  }
+  @media (max-width: 700px) { .controls { grid-template-columns: 1fr; } }
+
+  .panel {
+    background: var(--paper-deep);
+    border: 2px solid var(--ink);
+    border-radius: 16px;
+    padding: 20px 22px;
+  }
+  .panel .panel-title {
+    font-family: var(--display); font-weight: 600; font-size: 15px;
+    display: flex; align-items: center; gap: 8px; margin: 0 0 14px;
+  }
+  .panel .panel-title .leaf { color: var(--forest); }
+
+  .dial-wrap { display: flex; align-items: center; gap: 18px; }
+  .dial-readout { font-family: var(--display); }
+  .dial-readout .num { font-size: 34px; font-weight: 700; line-height: 1; }
+  .dial-readout .lab { font-family: var(--display); font-style: italic; font-size: 12px; color: var(--ink-dim); }
+  input[type="range"] {
+    width: 100%; margin-top: 14px; accent-color: var(--clay);
+  }
+  .send-row { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
+
+  button {
+    font-family: var(--body); font-weight: 600; font-size: 12.5px;
+    border-radius: 9px; border: 1.5px solid var(--ink); cursor: pointer;
+    padding: 9px 16px; background: var(--paper); color: var(--ink);
+    transition: transform 0.08s ease, background 0.15s ease;
+  }
+  button:active { transform: translateY(1px); }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-primary { background: var(--forest); color: var(--paper); border-color: var(--forest-deep); }
+  .btn-primary:hover:not(:disabled) { background: var(--forest-deep); }
+
+  .switch-group { display: flex; gap: 8px; margin-top: 4px; }
+  .switch-group button { flex: 1; }
+  .switch-group button.on { background: var(--gold); border-color: #a87a24; box-shadow: inset 0 2px 0 rgba(255,255,255,0.35); }
+
+  .actuator-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 16px; font-family: var(--body); font-size: 11.5px; color: var(--ink-dim); }
+  .actuator-legend span.k { color: var(--ink); font-weight: 600; }
+
+  details.conn {
+    margin-top: 20px;
+    background: var(--paper-deep);
+    border: 1.5px dashed var(--ink-faint);
+    border-radius: 14px;
+    padding: 14px 20px;
+  }
+  details.conn summary {
+    cursor: pointer; font-family: var(--display); font-style: italic; font-size: 13px; color: var(--ink-dim);
+    list-style: none;
+  }
+  details.conn summary::-webkit-details-marker { display: none; }
+  details.conn summary::before { content: '✎ '; }
+  .conn-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 10px; margin-top: 14px;
+  }
+  .field label { display: block; font-size: 10px; font-weight: 600; color: var(--ink-faint); letter-spacing: 0.04em; text-transform: uppercase; margin-bottom: 5px; }
+  .field input {
+    width: 100%; background: var(--paper); border: 1.5px solid var(--ink-faint);
+    color: var(--ink); border-radius: 7px; padding: 8px 10px; font-family: var(--body); font-size: 13px;
+  }
+  .field input:focus { outline: none; border-color: var(--forest); }
+  .conn-actions { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
+  #connMsg { font-family: var(--display); font-style: italic; font-size: 11.5px; color: var(--ink-faint); }
+
+  footer { text-align: center; font-family: var(--display); font-style: italic; font-size: 11.5px; color: var(--ink-faint); margin-top: 28px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="brand-mark">
+      <svg width="38" height="38" viewBox="0 0 38 38"><path d="M19 3 L34 15 L34 34 L4 34 L4 15 Z" fill="none" stroke="#2B3A2E" stroke-width="2.2" stroke-linejoin="round"/><circle cx="19" cy="22" r="4.5" fill="#D6A23C" stroke="#2B3A2E" stroke-width="1.5"/></svg>
+      <div class="brand">
+        <h1>StationEnv</h1>
+        <div class="tagline">carnet d'observation de la maison</div>
+      </div>
+    </div>
+    <div class="header-right">
+      <div class="clock" id="clock">--:--:--</div>
+      <div class="status-pill pending" id="statusPill"><span class="dot"></span><span id="statusText">non connecté</span></div>
+    </div>
+  </header>
+
+  <div class="scene-card">
+    <div class="scene-inner">
+      <div class="scene-caption">
+        <span>fig. 1 — coupe de la maison, station1</span>
+        <span id="sceneTime">—</span>
+      </div>
+
+      <svg viewBox="0 0 800 460" width="100%" style="display:block;">
+
+        <g class="sun-pulse">
+          <circle id="sunGlow" cx="686" cy="66" r="46" fill="#D6A23C" opacity="0.18"/>
+          <circle cx="686" cy="66" r="26" fill="#D6A23C" stroke="#2B3A2E" stroke-width="2"/>
+        </g>
+        <g class="cloud" opacity="0.55">
+          <ellipse cx="560" cy="58" rx="38" ry="14" fill="#E7DEC7"/>
+          <ellipse cx="585" cy="50" rx="26" ry="12" fill="#E7DEC7"/>
+        </g>
+        <g class="cloud c2" opacity="0.45">
+          <ellipse cx="120" cy="42" rx="30" ry="11" fill="#E7DEC7"/>
+        </g>
+
+        <path d="M400 34 L146 172 L654 172 Z" fill="#3B5744" stroke="#2B3A2E" stroke-width="3" stroke-linejoin="round"/>
+        <g id="buzzerIcon">
+          <rect x="460" y="60" width="20" height="34" fill="#DCCFAE" stroke="#2B3A2E" stroke-width="2"/>
+          <path d="M462 60 a8 10 0 0 1 16 0 Z" fill="#DCCFAE" stroke="#2B3A2E" stroke-width="2"/>
+          <circle cx="470" cy="98" r="4" fill="#B85C42" stroke="#2B3A2E" stroke-width="1.4"/>
+        </g>
+
+        <rect x="146" y="172" width="508" height="228" fill="#F7EFD9" stroke="#2B3A2E" stroke-width="3"/>
+        <line x1="146" y1="400" x2="654" y2="400" stroke="#2B3A2E" stroke-width="3"/>
+        <rect x="120" y="400" width="560" height="18" fill="#7C9B6E" opacity="0.5"/>
+
+        <g>
+          <rect x="196" y="206" width="112" height="96" fill="#C7DCE0" stroke="#2B3A2E" stroke-width="2.5"/>
+          <line x1="252" y1="206" x2="252" y2="302" stroke="#2B3A2E" stroke-width="1.6"/>
+          <line x1="196" y1="254" x2="308" y2="254" stroke="#2B3A2E" stroke-width="1.6"/>
+          <path id="ventFlap" d="M196 206 L308 206 L308 196 L196 196 Z" fill="#7FA8B3" stroke="#2B3A2E" stroke-width="2" transform="rotate(0 196 206)"/>
+          <g id="airflowArrows" opacity="0">
+            <path d="M320 220 q14 -6 0 -14" fill="none" stroke="#7FA8B3" stroke-width="2.4" stroke-linecap="round"/>
+            <path d="M320 240 q14 -6 0 -14" fill="none" stroke="#7FA8B3" stroke-width="2.4" stroke-linecap="round"/>
+          </g>
+        </g>
+
+        <g>
+          <line x1="330" y1="172" x2="330" y2="205" stroke="#2B3A2E" stroke-width="1.6"/>
+          <g id="lampGlowGroup" opacity="0.15">
+            <circle cx="330" cy="216" r="26" fill="#F0D8A0"/>
+          </g>
+          <circle cx="330" cy="216" r="11" fill="#D6A23C" stroke="#2B3A2E" stroke-width="2"/>
+        </g>
+
+        <g>
+          <rect x="223" y="246" width="20" height="92" rx="10" fill="#F7EFD9" stroke="#2B3A2E" stroke-width="2"/>
+          <clipPath id="thermClip"><rect x="223" y="246" width="20" height="92" rx="10"/></clipPath>
+          <rect id="mercuryFill" x="223" y="320" width="20" height="18" fill="#7FA8B3" clip-path="url(#thermClip)"/>
+          <circle id="thermBulb" cx="233" cy="344" r="15" fill="#7FA8B3" stroke="#2B3A2E" stroke-width="2"/>
+        </g>
+
+        <g>
+          <path d="M168 372 h34 l-5 26 h-24 Z" fill="#B85C42" stroke="#2B3A2E" stroke-width="2"/>
+          <path d="M185 372 C160 350 165 320 185 312 C205 320 210 350 185 372 Z" fill="#7C9B6E" stroke="#2B3A2E" stroke-width="2"/>
+          <path d="M185 372 C170 358 172 336 185 328 C198 336 200 358 185 372 Z" fill="#3B5744" opacity="0.7"/>
+          <path id="dropletFill" d="M258 330 C240 352 240 368 258 368 C276 368 276 352 258 330 Z" fill="#7FA8B3" stroke="#2B3A2E" stroke-width="1.8" opacity="0.4"/>
+        </g>
+
+        <g>
+          <rect x="512" y="352" width="90" height="42" rx="4" fill="#DCCFAE" stroke="#2B3A2E" stroke-width="2.5"/>
+          <circle cx="534" cy="365" r="8" fill="none" stroke="#2B3A2E" stroke-width="1.6"/>
+          <circle cx="580" cy="365" r="8" fill="none" stroke="#2B3A2E" stroke-width="1.6"/>
+          <path id="gasCloud" d="M540 320 q-10 -14 4 -18 q4 -12 16 -6 q14 -8 18 6 q12 2 6 16 q4 12 -10 12 h-24 q-14 0 -10 -10 Z" fill="#7FA8B3" opacity="0.55"/>
+        </g>
+        <g id="fanBlades">
+          <circle cx="590" cy="205" r="5" fill="#2B3A2E"/>
+          <ellipse cx="590" cy="188" rx="6" ry="15" fill="#DCCFAE" stroke="#2B3A2E" stroke-width="1.6"/>
+          <ellipse cx="605" cy="213" rx="6" ry="15" fill="#DCCFAE" stroke="#2B3A2E" stroke-width="1.6" transform="rotate(120 590 205)"/>
+          <ellipse cx="575" cy="213" rx="6" ry="15" fill="#DCCFAE" stroke="#2B3A2E" stroke-width="1.6" transform="rotate(240 590 205)"/>
+        </g>
+
+        <g>
+          <rect x="372" y="338" width="58" height="62" fill="#3B5744" stroke="#2B3A2E" stroke-width="2.5"/>
+          <circle cx="415" cy="370" r="2.6" fill="#F0D8A0"/>
+          <circle id="doorGlow" cx="401" cy="330" r="20" fill="#D6A23C" opacity="0"/>
+          <g id="personSilhouette" opacity="0">
+            <circle cx="401" cy="312" r="7" fill="#2B3A2E"/>
+            <path d="M391 336 q10 -16 20 0 l-4 20 h-12 Z" fill="#2B3A2E"/>
+          </g>
+        </g>
+
+        <path class="leader" d="M138 268 L222 288"/>
+        <g>
+          <rect class="tag-bg" x="14" y="234" width="128" height="52" rx="10"/>
+          <text class="tag-label" x="26" y="252">Température</text>
+          <text class="tag-value" x="26" y="276"><tspan id="tagTemp">—</tspan><tspan font-size="12"> °C</tspan></text>
+        </g>
+
+        <path class="leader" d="M138 190 L252 208"/>
+        <g>
+          <rect class="tag-bg" x="14" y="164" width="128" height="46" rx="10"/>
+          <text class="tag-label" x="26" y="181">Aération</text>
+          <text class="tag-value" x="26" y="203" font-size="15"><tspan id="tagAer">—</tspan></text>
+        </g>
+
+        <path class="leader" d="M138 356 L245 348"/>
+        <g>
+          <rect class="tag-bg" x="14" y="330" width="128" height="52" rx="10"/>
+          <text class="tag-label" x="26" y="348">Humidité</text>
+          <text class="tag-value" x="26" y="372"><tspan id="tagHum">—</tspan><tspan font-size="12"> %</tspan></text>
+        </g>
+
+        <path class="leader" d="M662 138 L686 92"/>
+        <g>
+          <rect class="tag-bg" x="656" y="108" width="130" height="52" rx="10"/>
+          <text class="tag-label" x="668" y="126">Luminosité</text>
+          <text class="tag-value" x="668" y="150"><tspan id="tagLum">—</tspan></text>
+        </g>
+
+        <path class="leader" d="M662 282 L565 312"/>
+        <g>
+          <rect class="tag-bg" x="656" y="256" width="130" height="52" rx="10"/>
+          <text class="tag-label" x="668" y="274">Gaz (MQ2)</text>
+          <text class="tag-value" x="668" y="298"><tspan id="tagGaz">—</tspan></text>
+        </g>
+
+        <path class="leader" d="M662 384 L410 322"/>
+        <g>
+          <rect class="tag-bg" x="656" y="358" width="130" height="52" rx="10"/>
+          <text class="tag-label" x="668" y="376">Présence</text>
+          <text class="tag-value" x="668" y="400" font-size="15"><tspan id="tagMvt">—</tspan></text>
+        </g>
+
+      </svg>
+    </div>
+  </div>
+
+  <div class="controls">
+    <div class="panel">
+      <div class="panel-title"><span class="leaf">🌡</span> Seuil de température</div>
+      <div class="dial-wrap">
+        <div class="dial-readout">
+          <div class="num" id="seuilNum">28.0°</div>
+          <div class="lab">déclenche l'aération &amp; le ventilateur</div>
+        </div>
+      </div>
+      <input type="range" id="seuilSlider" min="15" max="45" value="28" step="0.5">
+      <div class="send-row">
+        <button class="btn-primary" id="btnSendSeuil" disabled>Envoyer à la station</button>
+        <span id="seuilMsg" style="font-family: var(--display); font-style: italic; font-size: 11.5px; color: var(--ink-faint);"></span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title"><span class="leaf">🪟</span> Commande de l'aération</div>
+      <div class="switch-group">
+        <button data-mode="fermer" id="btnFermer" disabled>Fermer</button>
+        <button data-mode="auto" class="on" id="btnAuto" disabled>Auto</button>
+        <button data-mode="ouvrir" id="btnOuvrir" disabled>Ouvrir</button>
+      </div>
+      <div class="actuator-legend">
+        <div><span class="k">Fermer</span> — force la fenêtre fermée</div>
+        <div><span class="k">Auto</span> — suit le seuil de température</div>
+        <div><span class="k">Ouvrir</span> — force l'aération ouverte</div>
+      </div>
+    </div>
+  </div>
+
+  <details class="conn" id="connPanel">
+    <summary>réglages de connexion (HiveMQ Cloud)</summary>
+    <div class="conn-grid">
+      <div class="field"><label>Host</label><input type="text" id="fHost" value="55c71e0323aa4662bc9c9af961d7becb.s1.eu.hivemq.cloud"></div>
+      <div class="field"><label>Port WebSocket</label><input type="text" id="fPort" value="8884"></div>
+      <div class="field"><label>Username</label><input type="text" id="fUser" value="stationenv_gateway"></div>
+      <div class="field"><label>Password</label><input type="password" id="fPass" placeholder="••••••••"></div>
+    </div>
+    <div class="conn-actions">
+      <button class="btn-primary" id="btnConnect">Se connecter</button>
+      <button id="btnDisconnect" disabled>Déconnecter</button>
+      <span id="connMsg"></span>
+    </div>
+  </details>
+
+  <footer>observé en continu depuis station1 · MQTT / TLS via HiveMQ Cloud</footer>
+</div>
+
+<script>
+const DEVICE_ID = "station1";
+let TOPIC_DATA, TOPIC_STATUS, TOPIC_CMD;
+let client = null;
+let sliderTouched = false;
+
+const el = (id) => document.getElementById(id);
+
+setInterval(() => {
+  const t = new Date().toLocaleTimeString('fr-FR');
+  el('clock').textContent = t;
+  el('sceneTime').textContent = t;
+}, 1000);
+
+el('btnConnect').addEventListener('click', () => {
+  const host = el('fHost').value.trim();
+  const port = el('fPort').value.trim();
+  const username = el('fUser').value.trim();
+  const password = el('fPass').value;
+
+  if (!host || !port || !username || !password) {
+    el('connMsg').textContent = "Remplis tous les champs avant de te connecter.";
+    return;
+  }
+
+  TOPIC_DATA = `stationenv/${DEVICE_ID}/data`;
+  TOPIC_STATUS = `stationenv/${DEVICE_ID}/status`;
+  TOPIC_CMD = `stationenv/${DEVICE_ID}/commande`;
+
+  setStatus('pending', 'connexion…');
+  el('connMsg').textContent = "Connexion en cours…";
+  el('btnConnect').disabled = true;
+
+  client = mqtt.connect(`wss://${host}:${port}/mqtt`, {
+    username, password,
+    clientId: 'stationenv-dashboard-' + Math.random().toString(16).slice(2, 8),
+    protocolVersion: 4,
+    reconnectPeriod: 4000,
+    connectTimeout: 8000
+  });
+
+  client.on('connect', () => {
+    el('connMsg').textContent = "Connecté au broker.";
+    el('btnDisconnect').disabled = false;
+    [el('btnSendSeuil'), el('btnOuvrir'), el('btnFermer'), el('btnAuto')].forEach(b => b.disabled = false);
+    client.subscribe([TOPIC_DATA, TOPIC_STATUS], { qos: 1 });
+    setStatus('pending', 'en attente…');
+  });
+
+  client.on('message', (topic, message) => {
+    let payload;
+    try { payload = JSON.parse(message.toString()); } catch (e) { return; }
+    if (topic === TOPIC_STATUS) {
+      setStatus(payload.status === 'online' ? 'online' : 'offline', payload.status === 'online' ? 'en ligne' : 'hors ligne');
+    } else if (topic === TOPIC_DATA) {
+      updateScene(payload);
+    }
+  });
+
+  client.on('error', (err) => { el('connMsg').textContent = "Erreur : " + err.message; setStatus('offline', 'erreur'); });
+  client.on('reconnect', () => { el('connMsg').textContent = "Reconnexion en cours…"; });
+  client.on('close', () => { el('btnConnect').disabled = false; });
+});
+
+el('btnDisconnect').addEventListener('click', () => {
+  if (client) client.end(true);
+  setStatus('pending', 'non connecté');
+  el('connMsg').textContent = "";
+  el('btnConnect').disabled = false;
+  el('btnDisconnect').disabled = true;
+  [el('btnSendSeuil'), el('btnOuvrir'), el('btnFermer'), el('btnAuto')].forEach(b => b.disabled = true);
+});
+
+function setStatus(kind, text) {
+  el('statusPill').className = 'status-pill ' + kind;
+  el('statusText').textContent = text;
+}
+
+function updateScene(d) {
+  if (d.temperature !== undefined) {
+    el('tagTemp').textContent = d.temperature.toFixed(1);
+    const f = Math.max(0, Math.min(1, (d.temperature - 15) / 25));
+    const h = 92 * f;
+    document.getElementById('mercuryFill').setAttribute('y', 246 + (92 - h));
+    document.getElementById('mercuryFill').setAttribute('height', h);
+    const color = d.temperature > 30 ? '#B85C42' : (d.temperature < 20 ? '#7FA8B3' : '#D6A23C');
+    document.getElementById('mercuryFill').setAttribute('fill', color);
+    document.getElementById('thermBulb').setAttribute('fill', color);
+  }
+  if (d.humidite !== undefined) {
+    el('tagHum').textContent = d.humidite.toFixed(0);
+    document.getElementById('dropletFill').style.opacity = Math.max(0.15, Math.min(1, d.humidite / 100));
+  }
+  if (d.luminosite !== undefined) {
+    el('tagLum').textContent = d.luminosite;
+    document.getElementById('sunGlow').style.opacity = Math.max(0.1, Math.min(0.4, d.luminosite / 4095 * 0.4));
+    document.getElementById('lampGlowGroup').style.opacity = d.luminosite < 1500 ? 0.85 : 0.15;
+  }
+  if (d.gaz !== undefined) {
+    el('tagGaz').textContent = d.gaz;
+  }
+  if (d.mouvement !== undefined) {
+    el('tagMvt').textContent = d.mouvement ? 'détectée' : 'aucune';
+    document.getElementById('personSilhouette').style.opacity = d.mouvement ? 1 : 0;
+    document.getElementById('doorGlow').style.opacity = d.mouvement ? 0.5 : 0;
+  }
+  if (d.aeration_ouverte !== undefined) {
+    el('tagAer').textContent = d.aeration_ouverte ? 'ouverte' : 'fermée';
+    document.getElementById('ventFlap').setAttribute('transform', d.aeration_ouverte ? 'rotate(-58 196 206)' : 'rotate(0 196 206)');
+    document.getElementById('airflowArrows').style.opacity = d.aeration_ouverte ? 1 : 0;
+    document.getElementById('fanBlades').classList.toggle('spinning', d.aeration_ouverte);
+  }
+  if (d.alerte_gaz !== undefined) {
+    document.getElementById('gasCloud').classList.toggle('leaking', d.alerte_gaz);
+    document.getElementById('gasCloud').setAttribute('fill', d.alerte_gaz ? '#B85C42' : '#7FA8B3');
+  }
+  const alerteGlobale = !!d.alerte || !!d.alerte_gaz;
+  document.getElementById('buzzerIcon').classList.toggle('ringing', alerteGlobale);
+
+  if (d.seuil_actuel !== undefined && !sliderTouched) {
+    el('seuilSlider').value = d.seuil_actuel;
+    el('seuilNum').textContent = d.seuil_actuel.toFixed(1) + '°';
+  }
+}
+
+el('seuilSlider').addEventListener('input', (e) => {
+  sliderTouched = true;
+  el('seuilNum').textContent = parseFloat(e.target.value).toFixed(1) + '°';
+});
+
+el('btnSendSeuil').addEventListener('click', () => {
+  if (!client || !client.connected) return;
+  const seuil = parseFloat(el('seuilSlider').value);
+  client.publish(TOPIC_CMD, JSON.stringify({ seuil_temp: seuil }), { qos: 1 });
+  el('seuilMsg').textContent = 'Envoyé.';
+  sliderTouched = false;
+  setTimeout(() => el('seuilMsg').textContent = '', 2000);
+});
+
+['btnOuvrir', 'btnFermer', 'btnAuto'].forEach(id => {
+  el(id).addEventListener('click', (e) => {
+    if (!client || !client.connected) return;
+    const mode = e.currentTarget.dataset.mode;
+    client.publish(TOPIC_CMD, JSON.stringify({ aeration: mode }), { qos: 1 });
+    ['btnOuvrir', 'btnFermer', 'btnAuto'].forEach(b => el(b).classList.remove('on'));
+    e.currentTarget.classList.add('on');
+  });
+});
+</script>
+</body>
+</html>
